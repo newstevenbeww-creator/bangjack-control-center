@@ -1,5 +1,5 @@
-const CACHE="bangjack-cc-v03";
-const ASSETS=["./","./index.html","./styles.css","./app.js","./manifest.webmanifest","./icon.svg"];
+const CACHE="bangjack-cc-v04";
+const ASSETS=["./","./index.html","./styles.css?v=3","./app.js","./manifest.webmanifest","./icon.svg"];
 
 self.addEventListener("install",e=>e.waitUntil((async()=>{
   const cache=await caches.open(CACHE);
