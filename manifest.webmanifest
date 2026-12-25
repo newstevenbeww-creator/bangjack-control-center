@@ -1,0 +1,17 @@
+{
+  "name": "BangJack Control Center",
+  "short_name": "BangJack CC",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#0d0d0f",
+  "theme_color": "#111111",
+  "description": "Control Center BangJack AI Studio",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

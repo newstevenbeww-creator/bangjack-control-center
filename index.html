@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#111111">
+  <meta name="description" content="BangJack AI Studio Control Center">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <title>BangJack Control Center</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar">
+      <div class="brand"><div class="brand-mark">BJ</div><div><b>BANGJACK</b><small>AI STUDIO</small></div></div>
+      <div class="side-label">WORKSPACE</div>
+      <button class="nav active" data-page="dashboard">▦ <span>Dashboard</span></button>
+      <button class="nav" data-page="projects">▣ <span>Proyek</span></button>
+      <button class="nav" data-page="ideas">✦ <span>Ide & Brief</span></button>
+      <button class="nav" data-page="production">▶ <span>Produksi Konten</span></button>
+      <button class="nav" data-page="quality">✓ <span>QC & Evaluasi</span></button>
+      <button class="nav" data-page="youtube">◉ <span>YouTube</span></button>
+      <div class="side-label separated">SYSTEM</div>
+      <button class="nav" data-page="archive">▤ <span>Arsip</span></button>
+      <button class="nav" data-page="settings">⚙ <span>Pengaturan</span></button>
+      <div class="sidebar-foot">CONTROL CENTER <span>v0.1 foundation</span></div>
+    </aside>
+    <main class="main">
+      <header class="topbar">
+        <button class="menu-btn" id="menuBtn" aria-label="Buka menu">☰</button>
+        <div><div class="eyebrow">BANGJACK AI STUDIO</div><div class="top-title" id="pageTitle">Dashboard</div></div>
+        <div class="top-status"><i></i> LOCAL PREVIEW</div>
+      </header>
+      <section class="content" id="content">
+        <div class="welcome"><div><div class="eyebrow red">WORKSPACE OVERVIEW</div><h1>Selamat datang.</h1><p>Pusat kendali untuk seluruh pekerjaan konten AI BangJack.</p></div><div class="welcome-mark">BJ</div></div>
+        <div class="stat-grid">
+          <article class="stat"><span>PROYEK UTAMA</span><strong>01</strong><small>BangJack AI Studio</small></article>
+          <article class="stat"><span>PEKERJAAN AKTIF</span><strong id="activeCount">00</strong><small>Dicatat di perangkat ini</small></article>
+          <article class="stat"><span>IDE TERSIMPAN</span><strong id="ideaCount">00</strong><small>Catatan sementara</small></article>
+        </div>
+        <div class="section-head"><div><div class="eyebrow">QUICK ACCESS</div><h2>Apa yang mau dikerjakan?</h2></div></div>
+        <div class="quick-grid">
+          <button class="quick-card" data-go="ideas"><b class="quick-icon">✦</b><strong>Tuangkan ide</strong><small>Tulis bebas, biar sistem rapikan.</small></button>
+          <button class="quick-card" data-go="production"><b class="quick-icon">▶</b><strong>Produksi konten</strong><small>Masuk ke alur pembuatan konten.</small></button>
+          <button class="quick-card" data-go="quality"><b class="quick-icon">✓</b><strong>Periksa hasil</strong><small>Catat kebutuhan QC dan revisi.</small></button>
+          <button class="quick-card" data-go="projects"><b class="quick-icon">▣</b><strong>Kelola pekerjaan</strong><small>Lihat daftar tugas dan status.</small></button>
+        </div>
+        <div class="section-head"><div><div class="eyebrow">WORKFLOW</div><h2>Alur kerja utama</h2></div></div>
+        <div class="workflow">
+          <div><b>01</b><strong>Ide & Brief</strong><small>Gagasan, topik, arahan</small></div><span>→</span>
+          <div><b>02</b><strong>Produksi</strong><small>Naskah, visual, audio</small></div><span>→</span>
+          <div><b>03</b><strong>Quality Control</strong><small>Evaluasi dan revisi</small></div><span>→</span>
+          <div><b>04</b><strong>Distribusi</strong><small>Video dan YouTube</small></div>
+        </div>
+        <div class="notice"><b>Fondasi v0.1</b><p>Antarmuka dan navigasi sudah dibuat. Integrasi Google Sheets, Drive, Apps Script, dan APK belum diaktifkan agar sistem produksi lama tidak terganggu.</p></div>
+      </section>
+    </main>
+  </div>
+  <div class="scrim" id="scrim"></div>
+  <script src="app.js"></script>
+</body>
+</html>
