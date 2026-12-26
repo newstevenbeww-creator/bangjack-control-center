@@ -1,0 +1,454 @@
+/**
+ * BANGJACK CONTROL CENTER — DATABASE BACKEND v1
+ * Spreadsheet-bound Apps Script
+ *
+ * Jalankan setupDatabase() sekali dari editor Apps Script.
+ * Jangan deploy sebagai Web App sebelum pengujian selesai.
+ */
+
+const CONFIG = {
+  VERSION: "1.0.0",
+  PROJECT_SHEET: "Projects",
+  LOG_SHEET: "Activity_Log",
+  OWNER_PROPERTY: "OWNER_EMAIL",
+  PROJECT_HEADERS: [
+    "id",
+    "name",
+    "type",
+    "status",
+    "dueDate",
+    "notes",
+    "createdAt",
+    "updatedAt"
+  ],
+  LOG_HEADERS: [
+    "timestamp",
+    "action",
+    "projectId",
+    "details"
+  ],
+  STATUSES: ["Rencana", "Berjalan", "Ditunda", "Selesai"],
+  TYPES: [
+    "Video panjang",
+    "YouTube Shorts",
+    "Musik",
+    "Fakta / Sejarah",
+    "Lainnya"
+  ]
+};
+
+/**
+ * JALANKAN SEKALI dari editor Apps Script.
+ * Membuat sheet database tanpa menghapus data sheet yang sudah ada.
+ */
+function setupDatabase() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+
+  if (!ss) {
+    throw new Error("Spreadsheet aktif tidak ditemukan.");
+  }
+
+  const ownerEmail = Session.getEffectiveUser().getEmail();
+
+  if (!ownerEmail) {
+    throw new Error(
+      "Email pemilik tidak terbaca. Jalankan fungsi ini dari akun pemilik spreadsheet."
+    );
+  }
+
+  PropertiesService.getScriptProperties()
+    .setProperty(CONFIG.OWNER_PROPERTY, ownerEmail.toLowerCase());
+
+  ensureSheet_(ss, CONFIG.PROJECT_SHEET, CONFIG.PROJECT_HEADERS);
+  ensureSheet_(ss, CONFIG.LOG_SHEET, CONFIG.LOG_HEADERS);
+
+  return {
+    success: true,
+    message: "Database BangJack Control Center berhasil disiapkan.",
+    spreadsheet: ss.getName(),
+    owner: ownerEmail,
+    sheets: [CONFIG.PROJECT_SHEET, CONFIG.LOG_SHEET]
+  };
+}
+
+/**
+ * Endpoint baca / pemeriksaan koneksi.
+ * Contoh: ?action=health
+ * Contoh: ?action=listProjects
+ * Mendukung JSONP melalui parameter callback.
+ */
+function doGet(e) {
+  const params = (e && e.parameter) || {};
+  // Endpoint lama dipertahankan untuk health check dan pembacaan kompatibilitas.
+  if (params.action) {
+    try {
+      authorize_();
+      let result;
+      if (params.action === "health") {
+        const ss = SpreadsheetApp.getActiveSpreadsheet();
+        result = { success:true, version:CONFIG.VERSION, spreadsheet:ss.getName(), timestamp:new Date().toISOString() };
+      } else if (params.action === "listProjects") {
+        result = { success:true, projects:getProjects_() };
+      } else {
+        throw new Error("Action GET tidak dikenal.");
+      }
+      return output_(result, params.callback);
+    } catch (error) {
+      return output_({success:false,error:error.message}, params.callback);
+    }
+  }
+  // Aplikasi utama dijalankan di dalam domain Apps Script agar google.script.run aman.
+  authorize_();
+  return HtmlService.createTemplateFromFile("Index")
+    .evaluate()
+    .setTitle("BangJack Control Center")
+    .addMetaTag("viewport", "width=device-width, initial-scale=1, viewport-fit=cover");
+}
+
+/** Memasukkan file HTML pendukung ke halaman utama. */
+function include(filename) {
+  return HtmlService.createHtmlOutputFromFile(filename).getContent();
+}
+
+/** API yang dipanggil dari Index.html melalui google.script.run. */
+function apiListProjects() {
+  authorize_();
+  return {success:true, projects:getProjects_()};
+}
+
+function apiSaveProject(project) {
+  authorize_();
+  return saveProject_(project || {});
+}
+
+function apiDeleteProject(id) {
+  authorize_();
+  return deleteProject_(id);
+}
+
+/**
+ * Endpoint simpan / hapus proyek.
+ *
+ * Payload:
+ * {"action":"saveProject","project":{"name":"Contoh"}}
+ * {"action":"deleteProject","id":"ID_PROYEK"}
+ */
+function doPost(e) {
+  try {
+    authorize_();
+
+    if (!e || !e.postData || !e.postData.contents) {
+      throw new Error("Data permintaan kosong.");
+    }
+
+    const payload = JSON.parse(e.postData.contents);
+    let result;
+
+    if (payload.action === "saveProject") {
+      result = saveProject_(payload.project || {});
+
+    } else if (payload.action === "deleteProject") {
+      result = deleteProject_(payload.id);
+
+    } else {
+      throw new Error("Action POST tidak dikenal.");
+    }
+
+    return output_(result);
+
+  } catch (error) {
+    return output_({
+      success: false,
+      error: error.message
+    });
+  }
+}
+
+/* =========================
+   PROJECT DATABASE
+========================= */
+
+function getProjects_() {
+  const sheet = getSheet_(CONFIG.PROJECT_SHEET);
+  const values = sheet.getDataRange().getValues();
+
+  if (values.length < 2) return [];
+
+  const headers = values[0].map(String);
+
+  return values.slice(1)
+    .filter(row => row[0])
+    .map(row => {
+      const item = {};
+
+      headers.forEach((header, index) => {
+        item[header] = normalizeValue_(row[index]);
+      });
+
+      return item;
+    });
+}
+
+function saveProject_(project) {
+  const name = String(project.name || "").trim();
+
+  if (!name) {
+    throw new Error("Nama proyek wajib diisi.");
+  }
+
+  if (name.length > 90) {
+    throw new Error("Nama proyek maksimal 90 karakter.");
+  }
+
+  const type = CONFIG.TYPES.includes(project.type)
+    ? project.type
+    : "Video panjang";
+
+  const status = CONFIG.STATUSES.includes(project.status)
+    ? project.status
+    : "Rencana";
+
+  const dueDate = String(project.dueDate || "");
+
+  if (dueDate && !/^\d{4}-\d{2}-\d{2}$/.test(dueDate)) {
+    throw new Error("Format target tanggal tidak valid.");
+  }
+
+  const notes = String(project.notes || "").trim();
+
+  if (notes.length > 500) {
+    throw new Error("Catatan maksimal 500 karakter.");
+  }
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+
+  try {
+    const sheet = getSheet_(CONFIG.PROJECT_SHEET);
+    const rows = sheet.getDataRange().getValues();
+
+    const id = String(project.id || Utilities.getUuid());
+    const now = new Date();
+    let rowNumber = -1;
+    let createdAt = project.createdAt || now.toISOString().slice(0, 10);
+
+    for (let i = 1; i < rows.length; i++) {
+      if (String(rows[i][0]) === id) {
+        rowNumber = i + 1;
+        createdAt = normalizeValue_(rows[i][6]) || createdAt;
+        break;
+      }
+    }
+
+    const record = [
+      id,
+      safeCell_(name),
+      type,
+      status,
+      dueDate,
+      safeCell_(notes),
+      createdAt,
+      now.toISOString()
+    ];
+
+    if (rowNumber > 0) {
+      sheet.getRange(rowNumber, 1, 1, record.length)
+        .setValues([record]);
+    } else {
+      sheet.appendRow(record);
+    }
+
+    logActivity_(
+      rowNumber > 0 ? "UPDATE_PROJECT" : "CREATE_PROJECT",
+      id,
+      name
+    );
+
+    return {
+      success: true,
+      project: {
+        id,
+        name,
+        type,
+        status,
+        dueDate,
+        notes,
+        createdAt,
+        updatedAt: now.toISOString()
+      }
+    };
+
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function deleteProject_(id) {
+  id = String(id || "").trim();
+
+  if (!id) {
+    throw new Error("ID proyek tidak ditemukan.");
+  }
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+
+  try {
+    const sheet = getSheet_(CONFIG.PROJECT_SHEET);
+    const rows = sheet.getDataRange().getValues();
+
+    for (let i = 1; i < rows.length; i++) {
+      if (String(rows[i][0]) === id) {
+        const projectName = String(rows[i][1]);
+        sheet.deleteRow(i + 1);
+
+        logActivity_("DELETE_PROJECT", id, projectName);
+
+        return {
+          success: true,
+          deletedId: id
+        };
+      }
+    }
+
+    throw new Error("Proyek tidak ditemukan.");
+
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/* =========================
+   HELPERS
+========================= */
+
+function ensureSheet_(ss, name, headers) {
+  let sheet = ss.getSheetByName(name);
+
+  if (!sheet) {
+    sheet = ss.insertSheet(name);
+  }
+
+  if (sheet.getLastRow() === 0) {
+    sheet.getRange(1, 1, 1, headers.length)
+      .setValues([headers]);
+
+    sheet.setFrozenRows(1);
+    sheet.getRange(1, 1, 1, headers.length)
+      .setFontWeight("bold");
+
+    sheet.autoResizeColumns(1, headers.length);
+    return;
+  }
+
+  const existing = sheet.getRange(
+    1, 1, 1, Math.max(sheet.getLastColumn(), headers.length)
+  ).getValues()[0].map(String);
+
+  const matches = headers.every((header, index) =>
+    existing[index] === header
+  );
+
+  if (!matches) {
+    throw new Error(
+      "Struktur sheet '" + name +
+      "' berbeda. Data tidak diubah. Periksa baris pertama sheet."
+    );
+  }
+}
+
+function getSheet_(name) {
+  const sheet = SpreadsheetApp.getActiveSpreadsheet()
+    .getSheetByName(name);
+
+  if (!sheet) {
+    throw new Error(
+      "Sheet '" + name + "' belum ada. Jalankan setupDatabase() dahulu."
+    );
+  }
+
+  return sheet;
+}
+
+function authorize_() {
+  const allowedEmail = PropertiesService.getScriptProperties()
+    .getProperty(CONFIG.OWNER_PROPERTY);
+
+  // Web app harus di-deploy "Execute as me" dan "Only myself".
+  // Pemeriksaan ini memastikan skrip berjalan sebagai pemilik database.
+  const effectiveEmail = Session.getEffectiveUser().getEmail();
+
+  if (!allowedEmail || !effectiveEmail) {
+    throw new Error("Akun pemilik tidak dapat diverifikasi.");
+  }
+  if (effectiveEmail.toLowerCase() !== allowedEmail.toLowerCase()) {
+    throw new Error("Akses ditolak: akun eksekusi bukan pemilik database.");
+  }
+}
+
+function logActivity_(action, projectId, details) {
+  const sheet = getSheet_(CONFIG.LOG_SHEET);
+
+  sheet.appendRow([
+    new Date().toISOString(),
+    action,
+    projectId,
+    safeCell_(details)
+  ]);
+}
+
+function normalizeValue_(value) {
+  if (value instanceof Date) {
+    return value.toISOString();
+  }
+
+  return value == null ? "" : value;
+}
+
+function safeCell_(value) {
+  const text = String(value == null ? "" : value);
+
+  // Cegah input pengguna diperlakukan sebagai formula spreadsheet.
+  return /^[=+\-@]/.test(text) ? "'" + text : text;
+}
+
+function output_(data, callback) {
+  const json = JSON.stringify(data);
+
+  if (callback) {
+    if (!/^[a-zA-Z_$][0-9a-zA-Z_$\.]*$/.test(callback)) {
+      throw new Error("Nama callback tidak valid.");
+    }
+
+    return ContentService
+      .createTextOutput(callback + "(" + json + ");")
+      .setMimeType(ContentService.MimeType.JAVASCRIPT);
+  }
+
+  return ContentService
+    .createTextOutput(json)
+    .setMimeType(ContentService.MimeType.JSON);
+}
+function testDatabase() {
+  const result = {
+    spreadsheet: SpreadsheetApp.getActiveSpreadsheet().getName(),
+    projects: getProjects_(),
+    projectSheet: !!SpreadsheetApp.getActiveSpreadsheet()
+      .getSheetByName("Projects"),
+    logSheet: !!SpreadsheetApp.getActiveSpreadsheet()
+      .getSheetByName("Activity_Log")
+  };
+
+  Logger.log(JSON.stringify(result, null, 2));
+}
+function testSaveProject() {
+  const result = saveProject_({
+    name: "TEST BACKEND",
+    type: "Video panjang",
+    status: "Rencana",
+    dueDate: "",
+    notes: "Tes koneksi BangJack Control Center"
+  });
+
+  Logger.log(JSON.stringify(result, null, 2));
+}
