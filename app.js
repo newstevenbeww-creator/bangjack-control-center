@@ -1,13 +1,54 @@
 const titles={dashboard:"Dashboard",projects:"Proyek",ideas:"Ide & Brief",production:"Produksi Konten",quality:"QC & Evaluasi",youtube:"YouTube",archive:"Arsip",settings:"Pengaturan"};
 const content=document.getElementById("content");
 const STORAGE_KEY="bangjack_control_center_projects_v1";
+const API_URL="https://script.google.com/macros/s/AKfycbx2C4WUex5CBMpMEfgbqhPR6rq13-PXI2gXmtC4Pgb527yQfLzI_Uo-3UHcrY6xK2w/exec";
 let projects=loadProjects();
+let cloudReadStatus="Memuat data Google Sheets…";
+let cloudSyncPromise=null;
 
 function loadProjects(){try{return JSON.parse(localStorage.getItem(STORAGE_KEY)||"[]")}catch{return []}}
 function saveProjects(){localStorage.setItem(STORAGE_KEY,JSON.stringify(projects))}
 function esc(v){return String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
-function fmtDate(v){return v?new Date(v+"T00:00:00").toLocaleDateString("id-ID",{day:"numeric",month:"short",year:"numeric"}):"—"}
+function fmtDate(v){if(!v)return "—";const d=new Date(v.length===10?v+"T00:00:00":v);return Number.isNaN(d.getTime())?"—":d.toLocaleDateString("id-ID",{day:"numeric",month:"short",year:"numeric"})}
 function updateDashboard(){const el=document.getElementById("activeCount");if(el)el.textContent=String(projects.filter(p=>p.status!=="Selesai").length).padStart(2,"0")}
+
+function fetchCloudProjects(){
+ return new Promise((resolve,reject)=>{
+  const callback="bjcc_"+Date.now()+"_"+Math.random().toString(36).slice(2);
+  const script=document.createElement("script");
+  const timer=setTimeout(()=>finish(new Error("Waktu koneksi habis.")),12000);
+  function finish(error,data){
+   clearTimeout(timer);delete window[callback];script.remove();
+   if(error)reject(error);else resolve(data);
+  }
+  window[callback]=data=>finish(null,data);
+  script.onerror=()=>finish(new Error("Tidak dapat menghubungi Google Sheets."));
+  script.src=API_URL+"?action=listProjects&callback="+callback;
+  document.head.appendChild(script);
+ });
+}
+
+function syncProjectsFromCloud(){
+ if(cloudSyncPromise)return cloudSyncPromise;
+ cloudSyncPromise=fetchCloudProjects().then(data=>{
+  if(!data||data.success!==true||!Array.isArray(data.projects))throw new Error("Respons database tidak valid.");
+  const local=loadProjects(),cloud=data.projects;
+  const byId=new Map();
+  cloud.forEach(p=>{if(p&&p.id)byId.set(String(p.id),p)});
+  local.forEach(p=>{if(p&&p.id&&!byId.has(String(p.id)))byId.set(String(p.id),p)});
+  projects=Array.from(byId.values());
+  saveProjects();
+  cloudReadStatus="Google Sheets terhubung · "+cloud.length+" data cloud";
+  updateDashboard();
+  if(document.querySelector('[data-page="projects"]')?.classList.contains("active"))renderProjects();
+  return true;
+ }).catch(err=>{
+  cloudReadStatus="Google Sheets belum terbaca · Menampilkan data lokal";
+  console.warn("BangJack cloud read:",err);
+  return false;
+ }).finally(()=>{cloudSyncPromise=null});
+ return cloudSyncPromise;
+}
 
 function page(name){
  document.querySelectorAll(".nav").forEach(b=>b.classList.toggle("active",b.dataset.page===name));
@@ -33,7 +74,7 @@ function renderProjects(){
  content.innerHTML=`<div class="page-intro"><div><div class="eyebrow red">WORKSPACE / MANAGEMENT</div><h1>Daftar Proyek</h1><p>Catat dan pantau semua proyek konten BangJack.</p></div><button class="primary-btn" id="addProjectBtn">＋ Proyek Baru</button></div>
  <div class="project-stats"><div class="stat"><span>TOTAL PROYEK</span><strong>${projects.length}</strong></div><div class="stat"><span>SEDANG BERJALAN</span><strong>${active}</strong></div><div class="stat"><span>SELESAI</span><strong>${projects.filter(p=>p.status==="Selesai").length}</strong></div></div>
  <div class="project-toolbar"><input id="projectSearch" type="search" placeholder="Cari nama proyek…"><select id="statusFilter"><option value="">Semua status</option><option>Rencana</option><option>Berjalan</option><option>Ditunda</option><option>Selesai</option></select></div><div id="projectList" class="project-list"></div>
- <div class="storage-note">PENYIMPANAN SEMENTARA · Data tersimpan di browser/perangkat ini. Sinkronisasi Google Sheets belum aktif.</div>
+ <div class="storage-note" id="storageNote">${esc(cloudReadStatus)} · Perubahan proyek dari aplikasi masih tersimpan di perangkat ini.</div>
  <div id="projectModal" class="modal-backdrop" hidden><form id="projectForm" class="project-modal"><div class="modal-head"><div><div class="eyebrow red">PROJECT SETUP</div><h2 id="modalTitle">Buat Proyek</h2></div><button type="button" class="icon-btn" id="closeModal" aria-label="Tutup">×</button></div>
  <input type="hidden" id="projectId"><label>Nama proyek *</label><input id="projectName" maxlength="90" required placeholder="Contoh: Horor Pendakian Sabana Lawu">
  <label>Jenis konten</label><select id="projectType"><option>Video panjang</option><option>YouTube Shorts</option><option>Musik</option><option>Fakta / Sejarah</option><option>Lainnya</option></select>
@@ -110,5 +151,6 @@ document.getElementById("menuBtn").addEventListener("click",()=>{
 });
 document.getElementById("scrim").addEventListener("click",closeMenu);
 updateDashboard();
+syncProjectsFromCloud();
 if("serviceWorker" in navigator){window.addEventListener("load",()=>navigator.serviceWorker.register("./sw.js").catch(()=>{}))}
 
