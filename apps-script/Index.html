@@ -6,7 +6,9 @@
   <meta name="theme-color" content="#111111">
   <meta name="description" content="BangJack AI Studio Control Center">
   <title>BangJack Control Center</title>
-  <?!= include("Styles"); ?>
+  <style>
+<?!= include("Styles"); ?>
+</style>
 </head>
 <body>
   <div class="app-shell">
@@ -56,6 +58,8 @@
     </main>
   </div>
   <div class="scrim" id="scrim"></div>
-  <?!= include("Client"); ?>
+  <script>
+<?!= include("Client"); ?>
+</script>
 </body>
 </html>
