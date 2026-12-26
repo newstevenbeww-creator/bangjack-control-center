@@ -45,6 +45,7 @@ function syncProjectsFromCloud(){
  }).catch(err=>{
   cloudReadStatus="Google Sheets belum terbaca · Menampilkan data lokal";
   console.warn("BangJack cloud read:",err);
+  if(document.querySelector('[data-page="projects"]')?.classList.contains("active"))renderProjects();
   return false;
  }).finally(()=>{cloudSyncPromise=null});
  return cloudSyncPromise;
