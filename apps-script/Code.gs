@@ -13,6 +13,8 @@ const CONFIG = {
   IDEAS_SHEET: "Ideas",
   PRODUCTION_SHEET: "Production",
   QC_SHEET: "Quality_Control",
+  DRIVE_SHEET: "Drive_Archive",
+  DRIVE_HEADERS: ["projectId","projectName","rootFolderId","rootFolderUrl","briefFolderId","scriptFolderId","visualFolderId","audioFolderId","videoFolderId","qcFolderId","createdAt","updatedAt"],
   OWNER_PROPERTY: "OWNER_EMAIL",
   PROJECT_HEADERS: [
     "id",
@@ -70,6 +72,7 @@ function setupDatabase() {
   ensureSheet_(ss, CONFIG.IDEAS_SHEET, CONFIG.IDEA_HEADERS);
   ensureSheet_(ss, CONFIG.PRODUCTION_SHEET, CONFIG.PRODUCTION_HEADERS);
   ensureSheet_(ss, CONFIG.QC_SHEET, CONFIG.QC_HEADERS);
+  ensureSheet_(ss, CONFIG.DRIVE_SHEET, CONFIG.DRIVE_HEADERS);
 
   return {
     success: true,
@@ -151,6 +154,8 @@ function apiListProduction() { authorize_(); return {success:true, items:getProd
 function apiSaveProduction(item) { authorize_(); return saveProduction_(item || {}); }
 function apiListQC() { authorize_(); return {success:true, items:getQC_()}; }
 function apiSaveQC(item) { authorize_(); return saveQC_(item || {}); }
+function apiListDriveArchives() { authorize_(); return {success:true, items:getDriveArchives_()}; }
+function apiCreateProjectDrive(projectId) { authorize_(); return createProjectDrive_(projectId); }
 
 /**
  * Endpoint simpan / hapus proyek.
