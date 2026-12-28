@@ -14,6 +14,8 @@ const CONFIG = {
   PRODUCTION_SHEET: "Production",
   QC_SHEET: "Quality_Control",
   DRIVE_SHEET: "Drive_Archive",
+  DOCUMENT_SHEET: "Project_Documents",
+  DOCUMENT_HEADERS: ["id","projectId","documentType","title","documentId","url","createdAt","updatedAt"],
   DRIVE_HEADERS: ["projectId","projectName","rootFolderId","rootFolderUrl","briefFolderId","scriptFolderId","visualFolderId","audioFolderId","videoFolderId","qcFolderId","createdAt","updatedAt"],
   OWNER_PROPERTY: "OWNER_EMAIL",
   PROJECT_HEADERS: [
@@ -73,13 +75,14 @@ function setupDatabase() {
   ensureSheet_(ss, CONFIG.PRODUCTION_SHEET, CONFIG.PRODUCTION_HEADERS);
   ensureSheet_(ss, CONFIG.QC_SHEET, CONFIG.QC_HEADERS);
   ensureSheet_(ss, CONFIG.DRIVE_SHEET, CONFIG.DRIVE_HEADERS);
+  ensureSheet_(ss, CONFIG.DOCUMENT_SHEET, CONFIG.DOCUMENT_HEADERS);
 
   return {
     success: true,
     message: "Database BangJack Control Center berhasil disiapkan.",
     spreadsheet: ss.getName(),
     owner: ownerEmail,
-    sheets: [CONFIG.PROJECT_SHEET, CONFIG.LOG_SHEET, CONFIG.IDEAS_SHEET, CONFIG.PRODUCTION_SHEET, CONFIG.QC_SHEET, CONFIG.DRIVE_SHEET]
+    sheets: [CONFIG.PROJECT_SHEET, CONFIG.LOG_SHEET, CONFIG.IDEAS_SHEET, CONFIG.PRODUCTION_SHEET, CONFIG.QC_SHEET, CONFIG.DRIVE_SHEET, CONFIG.DOCUMENT_SHEET]
   };
 }
 
@@ -156,6 +159,8 @@ function apiListQC() { authorize_(); return {success:true, items:getQC_()}; }
 function apiSaveQC(item) { authorize_(); return saveQC_(item || {}); }
 function apiListDriveArchives() { authorize_(); return {success:true, items:getDriveArchives_()}; }
 function apiCreateProjectDrive(projectId) { authorize_(); return createProjectDrive_(projectId); }
+function apiListProjectDocuments() { authorize_(); return {success:true, documents:getProjectDocuments_()}; }
+function apiSaveProjectDocument(item) { authorize_(); return saveProjectDocument_(item || {}); }
 
 /**
  * Endpoint simpan / hapus proyek.
@@ -591,6 +596,85 @@ function createProjectDrive_(projectId) {
   } finally {
     lock.releaseLock();
   }
+}
+
+
+/* =========================
+   PROJECT BRIEF & SCRIPT DOCUMENTS
+========================= */
+function getProjectDocuments_() {
+  const sheet = getSheet_(CONFIG.DOCUMENT_SHEET);
+  const values = sheet.getDataRange().getValues();
+  if (values.length < 2) return [];
+  const headers = values[0].map(String);
+  return values.slice(1).filter(row => row[0]).map(row => {
+    const item = {};
+    headers.forEach((header, index) => item[header] = normalizeValue_(row[index]));
+    return item;
+  });
+}
+
+function saveProjectDocument_(item) {
+  const projectId = String(item.projectId || "").trim();
+  const documentType = String(item.documentType || "").trim();
+  const title = String(item.title || "").trim();
+  const content = String(item.content || "").trim();
+  if (!projectId) throw new Error("Pilih proyek terlebih dahulu.");
+  if (!["Brief", "Naskah"].includes(documentType)) throw new Error("Jenis dokumen tidak valid.");
+  if (!title || title.length > 150) throw new Error("Judul dokumen wajib diisi (maksimal 150 karakter).");
+  if (!content) throw new Error("Isi dokumen tidak boleh kosong.");
+  if (content.length > 50000) throw new Error("Isi dokumen maksimal 50.000 karakter.");
+
+  const project = getProjects_().find(p => String(p.id) === projectId);
+  if (!project) throw new Error("Proyek tidak ditemukan.");
+
+  let archive = getDriveArchives_().find(a => String(a.projectId) === projectId);
+  if (!archive) archive = createProjectDrive_(projectId).archive;
+  const folderId = documentType === "Brief" ? archive.briefFolderId : archive.scriptFolderId;
+  if (!folderId) throw new Error("Folder tujuan dokumen belum tersedia.");
+  const folder = DriveApp.getFolderById(String(folderId));
+
+  const sheet = getSheet_(CONFIG.DOCUMENT_SHEET);
+  const rows = sheet.getDataRange().getValues();
+  const id = String(item.id || Utilities.getUuid());
+  let rowNumber = -1, existing = null, createdAt = new Date().toISOString();
+  for (let i = 1; i < rows.length; i++) {
+    if (String(rows[i][0]) === id) {
+      rowNumber = i + 1;
+      existing = {
+        projectId: String(rows[i][1]),
+        documentType: String(rows[i][2]),
+        documentId: String(rows[i][4]),
+        createdAt: normalizeValue_(rows[i][6]) || createdAt
+      };
+      break;
+    }
+  }
+  if (existing && (existing.projectId !== projectId || existing.documentType !== documentType)) {
+    throw new Error("Dokumen tidak cocok dengan proyek atau jenisnya.");
+  }
+
+  let documentId = existing && existing.documentId;
+  if (documentId) {
+    const document = DocumentApp.openById(documentId);
+    document.getBody().setText(content);
+    document.setName(title);
+    document.saveAndClose();
+  } else {
+    const document = DocumentApp.create(title);
+    document.getBody().setText(content);
+    document.saveAndClose();
+    documentId = document.getId();
+    DriveApp.getFileById(documentId).moveTo(folder);
+  }
+
+  const now = new Date().toISOString();
+  const url = "https://docs.google.com/document/d/" + documentId + "/edit";
+  const record = [id, projectId, documentType, safeCell_(title), documentId, url, createdAt, now];
+  if (rowNumber > 0) sheet.getRange(rowNumber, 1, 1, record.length).setValues([record]);
+  else sheet.appendRow(record);
+  logActivity_("SAVE_" + documentType.toUpperCase(), projectId, title);
+  return {success:true, document:{id,projectId,documentType,title,documentId,url,createdAt,updatedAt:now}};
 }
 
 /* =========================
