@@ -130,7 +130,7 @@ function apiListProjects() {
 
 function apiSaveProject(project) {
   authorize_();
-  return saveProject_(project || {});
+  return saveProjectWithDrive_(project || {});
 }
 
 function apiDeleteProject(id) {
@@ -176,7 +176,7 @@ function doPost(e) {
     let result;
 
     if (payload.action === "saveProject") {
-      result = saveProject_(payload.project || {});
+      result = saveProjectWithDrive_(payload.project || {});
 
     } else if (payload.action === "deleteProject") {
       result = deleteProject_(payload.id);
@@ -218,6 +218,24 @@ function getProjects_() {
 
       return item;
     });
+}
+
+function saveProjectWithDrive_(project) {
+  const saved = saveProject_(project);
+  if (!saved || !saved.success || !saved.project || !saved.project.id) return saved;
+
+  try {
+    const archives = getDriveArchives_();
+    const exists = archives.some(item => String(item.projectId) === String(saved.project.id));
+    if (!exists) {
+      saved.archive = createProjectDrive_(saved.project.id).archive;
+    }
+  } catch (error) {
+    // Project data is already saved. Report archive failure separately.
+    saved.archiveError = error.message;
+  }
+
+  return saved;
 }
 
 function saveProject_(project) {
