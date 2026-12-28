@@ -658,8 +658,8 @@ function saveProjectDocument_(item) {
   if (documentId) {
     const document = DocumentApp.openById(documentId);
     document.getBody().setText(content);
-    document.setName(title);
     document.saveAndClose();
+    DriveApp.getFileById(documentId).setName(title);
   } else {
     const document = DocumentApp.create(title);
     document.getBody().setText(content);
