@@ -1,3 +1,4 @@
+<script>
 const STORE_KEY="bangjack_control_center_projects_v1";
 let projects=[];
 const titles={dashboard:"Dashboard",projects:"Proyek",ideas:"Ide & Brief",production:"Produksi Konten",quality:"QC & Evaluasi",youtube:"YouTube",archive:"Arsip",settings:"Pengaturan"};
@@ -41,3 +42,5 @@ function closeMenu(){$("sidebar").classList.remove("open");$("scrim").classList.
 document.querySelectorAll(".nav").forEach(b=>b.addEventListener("click",()=>page(b.dataset.page)));document.querySelectorAll("[data-go]").forEach(b=>b.addEventListener("click",()=>page(b.dataset.go)));$("menuBtn").onclick=()=>{$("sidebar").classList.add("open");$("scrim").classList.add("show")};$("scrim").onclick=closeMenu;
 projects=loadCache();updateDashboard();refreshProjects();
 if(location.hash&&titles[location.hash.slice(1)])page(location.hash.slice(1));
+
+</script>
