@@ -427,7 +427,38 @@ function deleteIdea_(id) {
 
 
 function getProduction_(){const sh=getSheet_(CONFIG.PRODUCTION_SHEET),v=sh.getDataRange().getValues();if(v.length<2)return [];const h=v[0].map(String);return v.slice(1).filter(r=>r[0]).map(r=>{const x={};h.forEach((k,i)=>x[k]=normalizeValue_(r[i]));return x;});}
-function saveProduction_(item){const projectId=String(item.projectId||"").trim();if(!projectId)throw new Error("Proyek wajib dipilih.");const project=getProjects_().find(p=>String(p.id)===projectId);if(!project)throw new Error("Proyek tidak ditemukan.");const stages=["scriptStatus","visualStatus","audioStatus","videoStatus"],allowed=["Belum mulai","Dikerjakan","Selesai","Tidak diperlukan"];stages.forEach(k=>{if(!allowed.includes(item[k]))item[k]="Belum mulai";});const status=["Belum mulai","Berjalan","Siap QC","Selesai"].includes(item.productionStatus)?item.productionStatus:"Belum mulai";const notes=String(item.notes||"").trim();if(notes.length>2000)throw new Error("Catatan maksimal 2.000 karakter.");const lock=LockService.getScriptLock();lock.waitLock(10000);try{const sh=getSheet_(CONFIG.PRODUCTION_SHEET),rows=sh.getDataRange().getValues();let row=-1,id=String(item.id||Utilities.getUuid());for(let i=1;i<rows.length;i++)if(String(rows[i][1])===projectId){row=i+1;id=String(rows[i][0]);break;}const now=new Date().toISOString(),record=[id,projectId,item.scriptStatus,item.visualStatus,item.audioStatus,item.videoStatus,status,safeCell_(notes),now];if(row>0)sh.getRange(row,1,1,record.length).setValues([record]);else sh.appendRow(record);logActivity_("UPDATE_PRODUCTION",projectId,project.name+" · "+status);return {success:true,item:{id,projectId,scriptStatus:item.scriptStatus,visualStatus:item.visualStatus,audioStatus:item.audioStatus,videoStatus:item.videoStatus,productionStatus:status,notes,updatedAt:now}};}finally{lock.releaseLock();}}
+function getProductionStatusFromStages_(item){
+  const keys=["scriptStatus","visualStatus","audioStatus","videoStatus"];
+  const stages=keys.map(k=>item[k]||"Belum mulai").filter(v=>v!=="Tidak diperlukan");
+  if(!stages.length)return "Belum mulai";
+  const started=stages.some(v=>v==="Dikerjakan"||v==="Selesai");
+  if(!started)return "Belum mulai";
+  return stages.every(v=>v==="Selesai")?"Siap QC":"Berjalan";
+}
+function saveProduction_(item){
+  const projectId=String(item.projectId||"").trim();
+  if(!projectId)throw new Error("Proyek wajib dipilih.");
+  const project=getProjects_().find(p=>String(p.id)===projectId);
+  if(!project)throw new Error("Proyek tidak ditemukan.");
+  const stages=["scriptStatus","visualStatus","audioStatus","videoStatus"];
+  const allowed=["Belum mulai","Dikerjakan","Selesai","Tidak diperlukan"];
+  stages.forEach(k=>{if(!allowed.includes(item[k]))item[k]="Belum mulai";});
+  const status=getProductionStatusFromStages_(item);
+  const notes=String(item.notes||"").trim();
+  if(notes.length>2000)throw new Error("Catatan maksimal 2.000 karakter.");
+  const lock=LockService.getScriptLock();
+  lock.waitLock(10000);
+  try{
+    const sh=getSheet_(CONFIG.PRODUCTION_SHEET),rows=sh.getDataRange().getValues();
+    let row=-1,id=String(item.id||Utilities.getUuid());
+    for(let i=1;i<rows.length;i++)if(String(rows[i][1])===projectId){row=i+1;id=String(rows[i][0]);break;}
+    const now=new Date().toISOString();
+    const record=[id,projectId,item.scriptStatus,item.visualStatus,item.audioStatus,item.videoStatus,status,safeCell_(notes),now];
+    if(row>0)sh.getRange(row,1,1,record.length).setValues([record]);else sh.appendRow(record);
+    logActivity_("UPDATE_PRODUCTION",projectId,project.name+" · "+status);
+    return {success:true,item:{id,projectId,scriptStatus:item.scriptStatus,visualStatus:item.visualStatus,audioStatus:item.audioStatus,videoStatus:item.videoStatus,productionStatus:status,notes,updatedAt:now}};
+  }finally{lock.releaseLock();}
+}
 
 
 function getQC_(){
@@ -454,6 +485,15 @@ function saveQC_(item){
     const id=String(item.id||Utilities.getUuid()),now=new Date().toISOString();
     const record=[id,projectId,safeCell_(version),item.scriptQC,item.visualQC,item.audioQC,decision,safeCell_(notes),now];
     sh.appendRow(record);
+    const productionSheet=getSheet_(CONFIG.PRODUCTION_SHEET),productionRows=productionSheet.getDataRange().getValues();
+    for(let i=1;i<productionRows.length;i++){
+      if(String(productionRows[i][1])!==projectId)continue;
+      const stageData={scriptStatus:productionRows[i][2],visualStatus:productionRows[i][3],audioStatus:productionRows[i][4],videoStatus:productionRows[i][5]};
+      const productionStatus=decision==="Lulus QC"?"Selesai":decision==="Perlu revisi"?"Berjalan":getProductionStatusFromStages_(stageData);
+      productionSheet.getRange(i+1,7).setValue(productionStatus);
+      productionSheet.getRange(i+1,9).setValue(now);
+      break;
+    }
     logActivity_("QC_REVIEW",projectId,project.name+" · "+version+" · "+decision);
     return {success:true,item:{id,projectId,version,scriptQC:item.scriptQC,visualQC:item.visualQC,audioQC:item.audioQC,decision,notes,updatedAt:now}};
   }finally{lock.releaseLock();}
