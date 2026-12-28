@@ -12,25 +12,48 @@ function callApi(method,...args){return new Promise((resolve,reject)=>{google.sc
 function statusNote(msg){const el=$("storageNote");if(el)el.textContent=msg}
 function updateDashboard(){const active=$("activeCount");if(active)active.textContent=String(projects.filter(p=>p.status!=="Selesai").length).padStart(2,"0")}
 async function refreshDashboard(){
- content.innerHTML='<div class="page-intro"><div><div class="eyebrow red">WORKSPACE OVERVIEW</div><h1>Dashboard</h1><p>Ringkasan operasional BangJack AI Studio.</p></div><button class="secondary-btn" id="dashRefresh">↻ Refresh</button></div><div class="stat-grid" id="dashStats"><div class="stat">Memuat data…</div></div><div class="section-head"><div><div class="eyebrow">WORKSPACE</div><h2>Status proyek</h2></div></div><div id="dashProjects" class="project-list"></div><div class="section-head"><div><div class="eyebrow">QUICK ACCESS</div><h2>Akses cepat</h2></div></div><div class="quick-grid"><button class="quick-card" data-dash-go="ideas"><b class="quick-icon">✦</b><strong>Ide & Brief</strong><small>Kelola gagasan konten.</small></button><button class="quick-card" data-dash-go="production"><b class="quick-icon">▶</b><strong>Produksi</strong><small>Pantau proses produksi.</small></button><button class="quick-card" data-dash-go="quality"><b class="quick-icon">✓</b><strong>QC & Evaluasi</strong><small>Periksa hasil konten.</small></button><button class="quick-card" data-dash-go="projects"><b class="quick-icon">▣</b><strong>Semua Proyek</strong><small>Kelola daftar proyek.</small></button></div><div class="storage-note" id="dashNote">Mengambil data langsung dari Google Sheets.</div>';
+ content.innerHTML='<div class="page-intro"><div><div class="eyebrow red">WORKSPACE OVERVIEW</div><h1>Dashboard Analitik</h1><p>Ringkasan kinerja proyek, produksi, QC, dan evaluasi.</p></div><button class="secondary-btn" id="dashRefresh">↻ Refresh</button></div><div class="stat-grid" id="dashStats"><div class="stat">Memuat data…</div></div><div class="section-head"><div><div class="eyebrow">01 / PRODUCTION</div><h2>Performa Produksi</h2></div></div><div class="analytics-panel" id="dashProduction"></div><div class="section-head"><div><div class="eyebrow">02 / QUALITY CONTROL</div><h2>Hasil QC Terakhir</h2></div></div><div class="analytics-grid" id="dashQC"></div><div class="section-head"><div><div class="eyebrow">03 / POST-PRODUCTION</div><h2>Skor Evaluasi Terbaru</h2></div></div><div class="analytics-grid" id="dashEvaluation"></div><div class="section-head"><div><div class="eyebrow">04 / PROJECT MONITORING</div><h2>Proyek Terbaru</h2></div></div><div id="dashProjects" class="project-list"></div><div class="section-head"><div><div class="eyebrow">QUICK ACCESS</div><h2>Akses cepat</h2></div></div><div class="quick-grid"><button class="quick-card" data-dash-go="ideas"><b class="quick-icon">✦</b><strong>Ide & Brief</strong><small>Kelola gagasan konten.</small></button><button class="quick-card" data-dash-go="production"><b class="quick-icon">▶</b><strong>Produksi</strong><small>Pantau proses produksi.</small></button><button class="quick-card" data-dash-go="quality"><b class="quick-icon">✓</b><strong>QC & Evaluasi</strong><small>Periksa hasil konten.</small></button><button class="quick-card" data-dash-go="projects"><b class="quick-icon">▣</b><strong>Semua Proyek</strong><small>Kelola daftar proyek.</small></button></div><div class="storage-note" id="dashNote">Mengambil data langsung dari Google Sheets.</div>';
  $("dashRefresh").onclick=refreshDashboard;
  document.querySelectorAll("[data-dash-go]").forEach(b=>b.onclick=()=>page(b.dataset.dashGo));
  try{
-  const [pr,ir,por,qr]=await Promise.all([callApi("apiListProjects"),callApi("apiListIdeas"),callApi("apiListProduction"),callApi("apiListQC")]);
-  if(!pr?.success||!ir?.success||!por?.success||!qr?.success)throw Error("Respons salah satu modul tidak valid.");
+  const [pr,ir,por,qr,er]=await Promise.all([callApi("apiListProjects"),callApi("apiListIdeas"),callApi("apiListProduction"),callApi("apiListQC"),callApi("apiListEvaluations")]);
+  if(!pr?.success||!ir?.success||!por?.success||!qr?.success||!er?.success)throw Error("Respons salah satu modul tidak valid.");
   projects=Array.isArray(pr.projects)?pr.projects:[];
-  const ideasData=ir.ideas||[],prod=por.items||[],qc=qr.items||[];
+  const ideasData=ir.ideas||[],prod=por.items||[],qc=qr.items||[],evaluations=er.items||[];
   cache();updateDashboard();
-  const active=projects.filter(p=>p.status==="Berjalan").length;
-  const completed=projects.filter(p=>p.status==="Selesai").length;
-  const passed=qc.filter(x=>x.decision==="Lulus QC").length;
-  $("dashStats").innerHTML=[["TOTAL PROYEK",projects.length],["BERJALAN",active],["SELESAI",completed],["IDE TERSIMPAN",ideasData.length],["PRODUKSI AKTIF",prod.filter(x=>x.productionStatus==="Berjalan").length],["LULUS QC",passed]].map(([label,n])=>'<article class="stat"><span>'+label+'</span><strong>'+n+'</strong></article>').join("");
+  const latestByProject=(items,dateKey)=>{const map=new Map();items.forEach(item=>{const id=String(item.projectId);const prev=map.get(id);if(!prev||String(item[dateKey]||"")>String(prev[dateKey]||""))map.set(id,item)});return map};
+  const latestQC=latestByProject(qc,"updatedAt");
+  const latestEval=latestByProject(evaluations,"createdAt");
+  const qcLatest=[...latestQC.values()];
+  const evalLatest=[...latestEval.entries()].map(([id,item])=>({project:projects.find(p=>String(p.id)===id),item})).filter(x=>x.project);
+  const stageKeys=["scriptStatus","visualStatus","audioStatus","videoStatus"];
+  const tracked=prod.map(x=>{const states=stageKeys.map(k=>x[k]||"Belum mulai").filter(v=>v!=="Tidak diperlukan");return {item:x,total:states.length,done:states.filter(v=>v==="Selesai").length}}).filter(x=>x.total>0);
+  const totalStages=tracked.reduce((n,x)=>n+x.total,0),doneStages=tracked.reduce((n,x)=>n+x.done,0);
+  const avgProgress=totalStages?Math.round(doneStages/totalStages*100):0;
+  const avgScore=evalLatest.length?Math.round(evalLatest.reduce((n,x)=>n+Number(x.item.qualityScore||0),0)/evalLatest.length*10)/10:0;
+  const projectCounts={Rencana:projects.filter(p=>p.status==="Rencana").length,Berjalan:projects.filter(p=>p.status==="Berjalan").length,Ditunda:projects.filter(p=>p.status==="Ditunda").length,Selesai:projects.filter(p=>p.status==="Selesai").length};
+  const passed=qcLatest.filter(x=>x.decision==="Lulus QC").length;
+  const revisions=qcLatest.filter(x=>x.decision==="Perlu revisi").length;
+  const stats=[["TOTAL PROYEK",projects.length],["RENCANA",projectCounts.Rencana],["BERJALAN",projectCounts.Berjalan],["PROYEK SELESAI",projectCounts.Selesai],["RATA-RATA PROGRES",avgProgress+"%"],["QC LULUS",passed],["RATA-RATA NILAI",evalLatest.length?avgScore+"/5":"—"],["IDE TERSIMPAN",ideasData.length]];
+  $("dashStats").innerHTML=stats.map(([label,value])=>'<article class="stat"><span>'+label+'</span><strong>'+value+'</strong></article>').join("");
+  const prodCounts={"Belum mulai":prod.filter(x=>x.productionStatus==="Belum mulai").length,"Berjalan":prod.filter(x=>x.productionStatus==="Berjalan").length,"Siap QC":prod.filter(x=>x.productionStatus==="Siap QC").length,"Selesai":prod.filter(x=>x.productionStatus==="Selesai").length};
+  $("dashProduction").innerHTML='<div class="analytics-progress-head"><b>Progres tahap keseluruhan</b><strong>'+avgProgress+'%</strong></div><div class="production-progress-track"><div class="production-progress-fill" style="width:'+avgProgress+'%"></div></div><div class="analytics-breakdown"><span>'+doneStages+' dari '+totalStages+' tahap selesai</span><span>'+tracked.length+' proyek memiliki data produksi</span></div><div class="analytics-statuses">'+Object.entries(prodCounts).map(([label,n])=>'<div><b>'+n+'</b><span>'+label+'</span></div>').join("")+'</div>';
+  $("dashQC").innerHTML='<article class="analytics-card"><span class="analytics-label">LULUS QC</span><strong>'+passed+'</strong><small>Keputusan QC terakhir per proyek</small></article><article class="analytics-card"><span class="analytics-label">PERLU REVISI</span><strong>'+revisions+'</strong><small>Keputusan QC terakhir per proyek</small></article><article class="analytics-card"><span class="analytics-label">BELUM / BELUM DIPUTUSKAN</span><strong>'+(projects.length-passed-revisions)+'</strong><small>Proyek tanpa keputusan QC lulus/revisi terbaru</small></article>';
+  if(!evalLatest.length){
+   $("dashEvaluation").innerHTML='<div class="empty-state"><p>Belum ada evaluasi produksi yang tersimpan.</p></div>';
+  }else{
+   const sorted=evalLatest.slice().sort((a,b)=>Number(b.item.qualityScore)-Number(a.item.qualityScore));
+   const best=sorted[0],worst=sorted[sorted.length-1];
+   const scoreCard=(label,x)=>'<article class="analytics-card"><span class="analytics-label">'+label+'</span><strong>'+esc(x.item.qualityScore)+'/5</strong><b>'+esc(x.project.name)+'</b><small>Versi '+esc(x.item.version||"—")+' · '+fmtDate(x.item.createdAt)+'</small></article>';
+   $("dashEvaluation").innerHTML=scoreCard("NILAI TERTINGGI",best)+(sorted.length>1?scoreCard("PERLU PERHATIAN",worst):'<article class="analytics-card"><span class="analytics-label">RATA-RATA NILAI</span><strong>'+avgScore+'/5</strong><small>Baru ada satu proyek yang dievaluasi.</small></article>')+'<article class="analytics-card"><span class="analytics-label">PROYEK DIEVALUASI</span><strong>'+evalLatest.length+'</strong><small>Rata-rata skor terbaru: '+avgScore+'/5</small></article>';
+  }
   const list=$("dashProjects");
   if(!projects.length)list.innerHTML='<div class="empty-state"><h3>Belum ada proyek</h3><p>Buat proyek pertama melalui menu Proyek.</p></div>';
-  else list.innerHTML=projects.slice().sort((a,b)=>String(b.updatedAt||b.createdAt).localeCompare(String(a.updatedAt||a.createdAt))).slice(0,4).map(p=>'<article class="project-card"><div class="project-card-top"><span class="status-pill status-'+esc(String(p.status||"").toLowerCase())+'">'+esc(p.status||"Rencana")+'</span><span class="project-date">'+esc(p.type||"")+'</span></div><h3>'+esc(p.name)+'</h3><div class="project-meta">Target: '+fmtDate(p.dueDate)+'</div></article>').join("");
-  $("dashNote").textContent="Data berhasil diperbarui dari Google Sheets · "+new Date().toLocaleString("id-ID");
- }catch(e){$("dashNote").textContent="Gagal memuat ringkasan: "+e.message}
+  else list.innerHTML=projects.slice().sort((a,b)=>String(b.updatedAt||b.createdAt).localeCompare(String(a.updatedAt||a.createdAt))).slice(0,4).map(p=>{const production=prod.find(x=>String(x.projectId)===String(p.id));const evaluation=latestEval.get(String(p.id));return '<article class="project-card"><div class="project-card-top"><span class="status-pill status-'+esc(String(p.status||"").toLowerCase())+'">'+esc(p.status||"Rencana")+'</span><span class="project-date">'+esc(p.type||"")+'</span></div><h3>'+esc(p.name)+'</h3><div class="project-meta">Produksi: '+esc(production?.productionStatus||"Belum mulai")+(evaluation?' · Nilai '+esc(evaluation.qualityScore)+'/5':" · Belum dievaluasi")+'</div></article>'}).join("");
+  $("dashNote").textContent="Analitik diperbarui dari Google Sheets · "+new Date().toLocaleString("id-ID");
+ }catch(e){$("dashNote").textContent="Gagal memuat analitik: "+e.message}
 }
+
 async function refreshProjects(showError=true){try{const r=await callApi("apiListProjects");if(!r||!r.success)throw Error(r?.error||"Respons database tidak valid");projects=Array.isArray(r.projects)?r.projects:[];cache();updateDashboard();if(document.querySelector('[data-page="projects"]')?.classList.contains("active"))renderProjects();return true}catch(e){if(showError)statusNote("Gagal memuat Google Sheets: "+e.message);return false}}
 let ideas=[];
 async function refreshIdeas(){const r=await callApi("apiListIdeas");if(!r?.success)throw Error(r?.error||"Gagal memuat ide");ideas=Array.isArray(r.ideas)?r.ideas:[];renderIdeas();}
