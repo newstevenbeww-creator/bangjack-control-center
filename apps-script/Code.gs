@@ -15,6 +15,8 @@ const CONFIG = {
   QC_SHEET: "Quality_Control",
   DRIVE_SHEET: "Drive_Archive",
   DOCUMENT_SHEET: "Project_Documents",
+  EVALUATION_SHEET: "Production_Evaluations",
+  EVALUATION_HEADERS: ["id","projectId","version","qualityScore","strengths","obstacles","lessons","nextActions","createdAt"],
   DOCUMENT_HEADERS: ["id","projectId","documentType","title","documentId","url","createdAt","updatedAt"],
   DRIVE_HEADERS: ["projectId","projectName","rootFolderId","rootFolderUrl","briefFolderId","scriptFolderId","visualFolderId","audioFolderId","videoFolderId","qcFolderId","createdAt","updatedAt"],
   OWNER_PROPERTY: "OWNER_EMAIL",
@@ -76,6 +78,7 @@ function setupDatabase() {
   ensureSheet_(ss, CONFIG.QC_SHEET, CONFIG.QC_HEADERS);
   ensureSheet_(ss, CONFIG.DRIVE_SHEET, CONFIG.DRIVE_HEADERS);
   ensureSheet_(ss, CONFIG.DOCUMENT_SHEET, CONFIG.DOCUMENT_HEADERS);
+  ensureSheet_(ss, CONFIG.EVALUATION_SHEET, CONFIG.EVALUATION_HEADERS);
 
   return {
     success: true,
@@ -161,6 +164,8 @@ function apiListDriveArchives() { authorize_(); return {success:true, items:getD
 function apiCreateProjectDrive(projectId) { authorize_(); return createProjectDrive_(projectId); }
 function apiListProjectDocuments() { authorize_(); return {success:true, documents:getProjectDocuments_()}; }
 function apiSaveProjectDocument(item) { authorize_(); return saveProjectDocument_(item || {}); }
+function apiListEvaluations() { authorize_(); return {success:true, items:getEvaluations_()}; }
+function apiSaveEvaluation(item) { authorize_(); return saveEvaluation_(item || {}); }
 
 /**
  * Endpoint simpan / hapus proyek.
@@ -504,6 +509,70 @@ function saveQC_(item){
     logActivity_("QC_REVIEW",projectId,project.name+" · "+version+" · "+decision);
     return {success:true,item:{id,projectId,version,scriptQC:item.scriptQC,visualQC:item.visualQC,audioQC:item.audioQC,decision,notes,updatedAt:now}};
   }finally{lock.releaseLock();}
+}
+
+
+/* =========================
+   PRODUCTION EVALUATION
+========================= */
+function getEvaluations_() {
+  const sh = getSheet_(CONFIG.EVALUATION_SHEET);
+  const values = sh.getDataRange().getValues();
+  if (values.length < 2) return [];
+  const headers = values[0].map(String);
+  return values.slice(1).filter(row => row[0]).map(row => {
+    const item = {};
+    headers.forEach((key, index) => item[key] = normalizeValue_(row[index]));
+    return item;
+  });
+}
+
+function saveEvaluation_(item) {
+  const projectId = String(item.projectId || "").trim();
+  if (!projectId) throw new Error("Proyek wajib dipilih.");
+  const project = getProjects_().find(p => String(p.id) === projectId);
+  if (!project) throw new Error("Proyek tidak ditemukan.");
+
+  const production = getProduction_().find(p => String(p.projectId) === projectId);
+  if (!production || String(production.productionStatus) !== "Selesai") {
+    throw new Error("Evaluasi hanya bisa dibuat setelah proyek berstatus Selesai.");
+  }
+
+  const latestQC = getQC_()
+    .filter(q => String(q.projectId) === projectId)
+    .sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)))[0];
+  if (!latestQC || latestQC.decision !== "Lulus QC") {
+    throw new Error("Evaluasi hanya bisa dibuat setelah QC terakhir berstatus Lulus QC.");
+  }
+
+  const version = String(item.version || latestQC.version || "").trim();
+  const score = Number(item.qualityScore);
+  if (!version || version.length > 60) throw new Error("Versi konten wajib diisi (maksimal 60 karakter).");
+  if (!Number.isInteger(score) || score < 1 || score > 5) throw new Error("Nilai kualitas harus 1 sampai 5.");
+
+  const fields = ["strengths", "obstacles", "lessons", "nextActions"];
+  const limits = {strengths:2000, obstacles:2000, lessons:2000, nextActions:2000};
+  const values = {};
+  fields.forEach(key => {
+    values[key] = String(item[key] || "").trim();
+    if (values[key].length > limits[key]) throw new Error("Setiap catatan evaluasi maksimal 2.000 karakter.");
+  });
+  if (!values.strengths && !values.obstacles && !values.lessons && !values.nextActions) {
+    throw new Error("Isi minimal satu catatan evaluasi.");
+  }
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const sh = getSheet_(CONFIG.EVALUATION_SHEET);
+    const id = Utilities.getUuid();
+    const now = new Date().toISOString();
+    sh.appendRow([id, projectId, safeCell_(version), score, safeCell_(values.strengths), safeCell_(values.obstacles), safeCell_(values.lessons), safeCell_(values.nextActions), now]);
+    logActivity_("PRODUCTION_EVALUATION", projectId, project.name + " · " + version + " · " + score + "/5");
+    return {success:true, item:{id, projectId, version, qualityScore:score, strengths:values.strengths, obstacles:values.obstacles, lessons:values.lessons, nextActions:values.nextActions, createdAt:now}};
+  } finally {
+    lock.releaseLock();
+  }
 }
 
 /* =========================
