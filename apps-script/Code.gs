@@ -443,7 +443,7 @@ function saveProduction_(item){
   const stages=["scriptStatus","visualStatus","audioStatus","videoStatus"];
   const allowed=["Belum mulai","Dikerjakan","Selesai","Tidak diperlukan"];
   stages.forEach(k=>{if(!allowed.includes(item[k]))item[k]="Belum mulai";});
-  const status=getProductionStatusFromStages_(item);
+  let status=getProductionStatusFromStages_(item);
   const notes=String(item.notes||"").trim();
   if(notes.length>2000)throw new Error("Catatan maksimal 2.000 karakter.");
   const lock=LockService.getScriptLock();
@@ -452,6 +452,7 @@ function saveProduction_(item){
     const sh=getSheet_(CONFIG.PRODUCTION_SHEET),rows=sh.getDataRange().getValues();
     let row=-1,id=String(item.id||Utilities.getUuid());
     for(let i=1;i<rows.length;i++)if(String(rows[i][1])===projectId){row=i+1;id=String(rows[i][0]);break;}
+    if(row>0&&status==="Siap QC"&&String(rows[row-1][6])==="Selesai")status="Selesai";
     const now=new Date().toISOString();
     const record=[id,projectId,item.scriptStatus,item.visualStatus,item.audioStatus,item.videoStatus,status,safeCell_(notes),now];
     if(row>0)sh.getRange(row,1,1,record.length).setValues([record]);else sh.appendRow(record);
@@ -483,16 +484,21 @@ function saveQC_(item){
   try{
     const sh=getSheet_(CONFIG.QC_SHEET),rows=sh.getDataRange().getValues();
     const id=String(item.id||Utilities.getUuid()),now=new Date().toISOString();
-    const record=[id,projectId,safeCell_(version),item.scriptQC,item.visualQC,item.audioQC,decision,safeCell_(notes),now];
-    sh.appendRow(record);
     const productionSheet=getSheet_(CONFIG.PRODUCTION_SHEET),productionRows=productionSheet.getDataRange().getValues();
+    let productionRow=-1,stageData=null;
     for(let i=1;i<productionRows.length;i++){
       if(String(productionRows[i][1])!==projectId)continue;
-      const stageData={scriptStatus:productionRows[i][2],visualStatus:productionRows[i][3],audioStatus:productionRows[i][4],videoStatus:productionRows[i][5]};
-      const productionStatus=decision==="Lulus QC"?"Selesai":decision==="Perlu revisi"?"Berjalan":getProductionStatusFromStages_(stageData);
-      productionSheet.getRange(i+1,7).setValue(productionStatus);
-      productionSheet.getRange(i+1,9).setValue(now);
+      productionRow=i+1;
+      stageData={scriptStatus:productionRows[i][2],visualStatus:productionRows[i][3],audioStatus:productionRows[i][4],videoStatus:productionRows[i][5]};
       break;
+    }
+    if(decision==="Lulus QC"&&productionRow>0&&getProductionStatusFromStages_(stageData)!=="Siap QC")throw new Error("QC belum bisa diluluskan. Selesaikan semua tahap produksi wajib terlebih dahulu.");
+    const record=[id,projectId,safeCell_(version),item.scriptQC,item.visualQC,item.audioQC,decision,safeCell_(notes),now];
+    sh.appendRow(record);
+    if(productionRow>0){
+      const productionStatus=decision==="Lulus QC"?"Selesai":decision==="Perlu revisi"?"Berjalan":getProductionStatusFromStages_(stageData);
+      productionSheet.getRange(productionRow,7).setValue(productionStatus);
+      productionSheet.getRange(productionRow,9).setValue(now);
     }
     logActivity_("QC_REVIEW",projectId,project.name+" · "+version+" · "+decision);
     return {success:true,item:{id,projectId,version,scriptQC:item.scriptQC,visualQC:item.visualQC,audioQC:item.audioQC,decision,notes,updatedAt:now}};
