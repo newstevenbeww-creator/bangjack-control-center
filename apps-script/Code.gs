@@ -11,6 +11,7 @@ const CONFIG = {
   PROJECT_SHEET: "Projects",
   LOG_SHEET: "Activity_Log",
   IDEAS_SHEET: "Ideas",
+  PRODUCTION_SHEET: "Production",
   OWNER_PROPERTY: "OWNER_EMAIL",
   PROJECT_HEADERS: [
     "id",
@@ -29,6 +30,7 @@ const CONFIG = {
     "details"
   ],
   IDEA_HEADERS: ["id","title","topic","format","status","brief","createdAt","updatedAt"],
+  PRODUCTION_HEADERS: ["id","projectId","scriptStatus","visualStatus","audioStatus","videoStatus","productionStatus","notes","updatedAt"],
   STATUSES: ["Rencana", "Berjalan", "Ditunda", "Selesai"],
   TYPES: [
     "Video panjang",
@@ -64,13 +66,14 @@ function setupDatabase() {
   ensureSheet_(ss, CONFIG.PROJECT_SHEET, CONFIG.PROJECT_HEADERS);
   ensureSheet_(ss, CONFIG.LOG_SHEET, CONFIG.LOG_HEADERS);
   ensureSheet_(ss, CONFIG.IDEAS_SHEET, CONFIG.IDEA_HEADERS);
+  ensureSheet_(ss, CONFIG.PRODUCTION_SHEET, CONFIG.PRODUCTION_HEADERS);
 
   return {
     success: true,
     message: "Database BangJack Control Center berhasil disiapkan.",
     spreadsheet: ss.getName(),
     owner: ownerEmail,
-    sheets: [CONFIG.PROJECT_SHEET, CONFIG.LOG_SHEET, CONFIG.IDEAS_SHEET]
+    sheets: [CONFIG.PROJECT_SHEET, CONFIG.LOG_SHEET, CONFIG.IDEAS_SHEET, CONFIG.PRODUCTION_SHEET]
   };
 }
 
@@ -141,6 +144,8 @@ function apiDeleteIdea(id) {
   authorize_();
   return deleteIdea_(id);
 }
+function apiListProduction() { authorize_(); return {success:true, items:getProduction_()}; }
+function apiSaveProduction(item) { authorize_(); return saveProduction_(item || {}); }
 
 /**
  * Endpoint simpan / hapus proyek.
@@ -386,6 +391,10 @@ function deleteIdea_(id) {
     throw new Error("Ide tidak ditemukan.");
   } finally { lock.releaseLock(); }
 }
+
+
+function getProduction_(){const sh=getSheet_(CONFIG.PRODUCTION_SHEET),v=sh.getDataRange().getValues();if(v.length<2)return [];const h=v[0].map(String);return v.slice(1).filter(r=>r[0]).map(r=>{const x={};h.forEach((k,i)=>x[k]=normalizeValue_(r[i]));return x;});}
+function saveProduction_(item){const projectId=String(item.projectId||"").trim();if(!projectId)throw new Error("Proyek wajib dipilih.");const project=getProjects_().find(p=>String(p.id)===projectId);if(!project)throw new Error("Proyek tidak ditemukan.");const stages=["scriptStatus","visualStatus","audioStatus","videoStatus"],allowed=["Belum mulai","Dikerjakan","Selesai","Tidak diperlukan"];stages.forEach(k=>{if(!allowed.includes(item[k]))item[k]="Belum mulai";});const status=["Belum mulai","Berjalan","Siap QC","Selesai"].includes(item.productionStatus)?item.productionStatus:"Belum mulai";const notes=String(item.notes||"").trim();if(notes.length>2000)throw new Error("Catatan maksimal 2.000 karakter.");const lock=LockService.getScriptLock();lock.waitLock(10000);try{const sh=getSheet_(CONFIG.PRODUCTION_SHEET),rows=sh.getDataRange().getValues();let row=-1,id=String(item.id||Utilities.getUuid());for(let i=1;i<rows.length;i++)if(String(rows[i][1])===projectId){row=i+1;id=String(rows[i][0]);break;}const now=new Date().toISOString(),record=[id,projectId,item.scriptStatus,item.visualStatus,item.audioStatus,item.videoStatus,status,safeCell_(notes),now];if(row>0)sh.getRange(row,1,1,record.length).setValues([record]);else sh.appendRow(record);logActivity_("UPDATE_PRODUCTION",projectId,project.name+" · "+status);return {success:true,item:{id,projectId,scriptStatus:item.scriptStatus,visualStatus:item.visualStatus,audioStatus:item.audioStatus,videoStatus:item.videoStatus,productionStatus:status,notes,updatedAt:now}};}finally{lock.releaseLock();}}
 
 /* =========================
    HELPERS
