@@ -59,3 +59,24 @@
 
 .production-summary{display:flex;align-items:center;gap:12px;padding:15px;background:var(--panel);border:1px solid var(--line);border-radius:12px;margin-bottom:16px}.production-summary b{font-size:22px;color:#ff6269}.production-summary span{font-size:11px;color:var(--muted);margin-right:15px}.production-progress{margin:12px 0 4px;padding:11px;background:#1b1b1e;border:1px solid var(--line);border-radius:9px}.production-progress-head{display:flex;justify-content:space-between;gap:8px;margin-bottom:8px}.production-progress-head span{font-size:9px;letter-spacing:.08em;color:var(--muted);font-weight:700}.production-progress-head b{font-size:10px;color:#f0eeee}.production-progress-track{height:7px;background:#343438;border-radius:20px;overflow:hidden}.production-progress-fill{height:100%;background:#e6535d;border-radius:20px;transition:width .2s ease}
 .production-stages{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:14px 0}.production-stages div{padding:9px;background:#202023;border-radius:8px}.production-stages span,.production-stages b{display:block;font-size:10px}.production-stages span{color:var(--muted);margin-bottom:4px}.production-stages b{color:#eee}
+
+
+/* Analytics dashboard */
+.stat-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
+.analytics-panel,.analytics-card{background:var(--panel);border:1px solid var(--line);border-radius:13px;padding:17px}
+.analytics-progress-head{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px}
+.analytics-progress-head b{font-size:13px}
+.analytics-progress-head strong{font-size:23px;color:#ff6269}
+.analytics-breakdown{display:flex;justify-content:space-between;gap:10px;margin:10px 0 16px;color:var(--muted);font-size:10px}
+.analytics-statuses{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px}
+.analytics-statuses div{background:#202023;border-radius:9px;padding:11px}
+.analytics-statuses b,.analytics-statuses span{display:block}
+.analytics-statuses b{font-size:20px}
+.analytics-statuses span{font-size:10px;color:var(--muted);margin-top:3px}
+.analytics-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.analytics-card{display:flex;flex-direction:column;gap:8px;min-width:0}
+.analytics-label{font-size:9px;letter-spacing:1.2px;font-weight:800;color:var(--muted)}
+.analytics-card strong{font-size:27px;color:#ff6269}
+.analytics-card>b{font-size:13px;overflow-wrap:anywhere}
+.analytics-card small{font-size:10px;color:var(--muted);line-height:1.5}
+@media(max-width:850px){.stat-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.analytics-grid{grid-template-columns:1fr}.analytics-statuses{grid-template-columns:repeat(2,minmax(0,1fr))}.analytics-breakdown{flex-direction:column;gap:4px}}
