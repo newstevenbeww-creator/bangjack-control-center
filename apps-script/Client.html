@@ -115,7 +115,7 @@ async function saveProject(e){e.preventDefault();const id=$("projectId").value,o
 async function deleteProject(id){const p=projects.find(x=>String(x.id)===String(id));if(!p||!confirm("Hapus proyek "+p.name+" dari Google Sheets?"))return;try{const r=await callApi("apiDeleteProject",id);if(!r?.success)throw Error(r?.error||"Gagal menghapus");await refreshProjects(false);renderProjects();statusNote("Proyek dihapus dari Google Sheets.")}catch(e){alert("Gagal menghapus proyek: "+e.message)}}
 function closeMenu(){$("sidebar").classList.remove("open");$("scrim").classList.remove("show")}
 document.querySelectorAll(".nav").forEach(b=>b.addEventListener("click",()=>page(b.dataset.page)));document.querySelectorAll("[data-go]").forEach(b=>b.addEventListener("click",()=>page(b.dataset.go)));$("menuBtn").onclick=()=>{$("sidebar").classList.add("open");$("scrim").classList.add("show")};$("scrim").onclick=closeMenu;
-projects=loadCache();updateDashboard();refreshProjects();
+projects=loadCache();refreshDashboard();
 if(location.hash&&titles[location.hash.slice(1)])page(location.hash.slice(1));
 
 </script>
