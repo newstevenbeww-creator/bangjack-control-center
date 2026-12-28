@@ -478,6 +478,7 @@ function saveQC_(item){
   const allowed=["Belum diperiksa","Lulus","Revisi"];
   ["scriptQC","visualQC","audioQC"].forEach(k=>{if(!allowed.includes(item[k]))throw new Error("Status pemeriksaan tidak valid.");});
   const decision=["Belum diputuskan","Lulus QC","Perlu revisi"].includes(item.decision)?item.decision:"Belum diputuskan";
+  if(decision==="Lulus QC" && ["scriptQC","visualQC","audioQC"].some(k=>item[k]!=="Lulus")) throw new Error("QC belum bisa diluluskan. Pemeriksaan Naskah, Visual, dan Audio harus semuanya berstatus Lulus.");
   const notes=String(item.notes||"").trim();
   if(notes.length>3000)throw new Error("Catatan QC maksimal 3.000 karakter.");
   const lock=LockService.getScriptLock();lock.waitLock(10000);
