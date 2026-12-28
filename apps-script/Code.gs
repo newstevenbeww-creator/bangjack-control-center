@@ -79,7 +79,7 @@ function setupDatabase() {
     message: "Database BangJack Control Center berhasil disiapkan.",
     spreadsheet: ss.getName(),
     owner: ownerEmail,
-    sheets: [CONFIG.PROJECT_SHEET, CONFIG.LOG_SHEET, CONFIG.IDEAS_SHEET, CONFIG.PRODUCTION_SHEET, CONFIG.QC_SHEET]
+    sheets: [CONFIG.PROJECT_SHEET, CONFIG.LOG_SHEET, CONFIG.IDEAS_SHEET, CONFIG.PRODUCTION_SHEET, CONFIG.QC_SHEET, CONFIG.DRIVE_SHEET]
   };
 }
 
@@ -434,6 +434,145 @@ function saveQC_(item){
     logActivity_("QC_REVIEW",projectId,project.name+" · "+version+" · "+decision);
     return {success:true,item:{id,projectId,version,scriptQC:item.scriptQC,visualQC:item.visualQC,audioQC:item.audioQC,decision,notes,updatedAt:now}};
   }finally{lock.releaseLock();}
+}
+
+/* =========================
+   GOOGLE DRIVE PROJECT ARCHIVE
+========================= */
+
+/**
+ * Membaca indeks arsip proyek dari sheet Drive_Archive.
+ */
+function getDriveArchives_() {
+  const sheet = getSheet_(CONFIG.DRIVE_SHEET);
+  const values = sheet.getDataRange().getValues();
+  if (values.length < 2) return [];
+
+  const headers = values[0].map(String);
+  return values.slice(1)
+    .filter(row => row[0])
+    .map(row => {
+      const item = {};
+      headers.forEach((header, index) => {
+        item[header] = normalizeValue_(row[index]);
+      });
+      return item;
+    });
+}
+
+/**
+ * Membuat folder induk dan enam subfolder untuk satu proyek.
+ * Aman dijalankan ulang: folder yang sudah ada akan digunakan kembali.
+ */
+function createProjectDrive_(projectId) {
+  projectId = String(projectId || "").trim();
+  if (!projectId) throw new Error("ID proyek tidak ditemukan.");
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+
+  try {
+    const project = getProjects_().find(p => String(p.id) === projectId);
+    if (!project) throw new Error("Proyek tidak ditemukan.");
+
+    const sheet = getSheet_(CONFIG.DRIVE_SHEET);
+    const rows = sheet.getDataRange().getValues();
+    const headers = rows[0].map(String);
+    let rowNumber = -1;
+    let existing = {};
+
+    for (let i = 1; i < rows.length; i++) {
+      if (String(rows[i][0]) === projectId) {
+        rowNumber = i + 1;
+        headers.forEach((header, index) => existing[header] = normalizeValue_(rows[i][index]));
+        break;
+      }
+    }
+
+    const rootName = "[BJCC] " + String(project.name).trim() + " [" + projectId + "]";
+    let root = null;
+
+    if (existing.rootFolderId) {
+      try {
+        root = DriveApp.getFolderById(String(existing.rootFolderId));
+      } catch (ignored) {
+        root = null;
+      }
+    }
+
+    if (!root) {
+      const matches = DriveApp.getFoldersByName(rootName);
+      root = matches.hasNext() ? matches.next() : DriveApp.createFolder(rootName);
+    }
+
+    const folders = [
+      ["briefFolderId", "01_Brief"],
+      ["scriptFolderId", "02_Naskah"],
+      ["visualFolderId", "03_Visual"],
+      ["audioFolderId", "04_Audio"],
+      ["videoFolderId", "05_Video"],
+      ["qcFolderId", "06_QC"]
+    ];
+
+    const folderIds = {};
+    folders.forEach(([key, name]) => {
+      let folder = null;
+      const savedId = existing[key];
+
+      if (savedId) {
+        try {
+          folder = DriveApp.getFolderById(String(savedId));
+        } catch (ignored) {
+          folder = null;
+        }
+      }
+
+      if (!folder) {
+        const matches = root.getFoldersByName(name);
+        folder = matches.hasNext() ? matches.next() : root.createFolder(name);
+      }
+      folderIds[key] = folder.getId();
+    });
+
+    const now = new Date().toISOString();
+    const createdAt = existing.createdAt || now;
+    const record = [
+      projectId,
+      safeCell_(project.name),
+      root.getId(),
+      root.getUrl(),
+      folderIds.briefFolderId,
+      folderIds.scriptFolderId,
+      folderIds.visualFolderId,
+      folderIds.audioFolderId,
+      folderIds.videoFolderId,
+      folderIds.qcFolderId,
+      createdAt,
+      now
+    ];
+
+    if (rowNumber > 0) {
+      sheet.getRange(rowNumber, 1, 1, record.length).setValues([record]);
+    } else {
+      sheet.appendRow(record);
+    }
+
+    logActivity_("CREATE_DRIVE_ARCHIVE", projectId, project.name);
+    return {
+      success: true,
+      archive: {
+        projectId: projectId,
+        projectName: project.name,
+        rootFolderId: root.getId(),
+        rootFolderUrl: root.getUrl(),
+        ...folderIds,
+        createdAt: createdAt,
+        updatedAt: now
+      }
+    };
+  } finally {
+    lock.releaseLock();
+  }
 }
 
 /* =========================
