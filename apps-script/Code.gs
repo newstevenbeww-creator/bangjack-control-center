@@ -232,8 +232,8 @@ function saveProject_(project) {
 
   const notes = String(project.notes || "").trim();
 
-  if (notes.length > 500) {
-    throw new Error("Catatan maksimal 500 karakter.");
+  if (notes.length > 3000) {
+    throw new Error("Brief proyek maksimal 3.000 karakter.");
   }
 
   const lock = LockService.getScriptLock();
