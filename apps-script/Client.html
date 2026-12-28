@@ -126,14 +126,53 @@ async function saveProjectDocument(e){
 }
 
 let qcItems=[];
+
+let evaluationItems=[];
+async function refreshEvaluations(){
+ const r=await callApi("apiListEvaluations");
+ if(!r?.success)throw Error(r?.error||"Gagal memuat evaluasi");
+ evaluationItems=r.items||[];
+}
+function renderEvaluationSection(){
+ const el=$("evaluationList");
+ if(!el)return;
+ el.innerHTML=projects.map(p=>{
+  const items=evaluationItems.filter(v=>String(v.projectId)===String(p.id)).sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt)));
+  const latest=items[0];
+  const production=productionItems.find(v=>String(v.projectId)===String(p.id));
+  const ready=production?.productionStatus==="Selesai";
+  return '<article class="project-card"><div class="project-card-top"><span class="status-pill">'+(latest?'Nilai '+esc(latest.qualityScore)+'/5':'Belum dievaluasi')+'</span><span class="project-date">'+items.length+' riwayat evaluasi</span></div><h3>'+esc(p.name)+'</h3>'+(latest?'<p class="project-notes">Versi '+esc(latest.version)+' · '+fmtDate(latest.createdAt)+'</p><p class="project-notes">'+esc(latest.strengths||latest.obstacles||latest.lessons||latest.nextActions||"Catatan evaluasi tersimpan.")+'</p>':'<p class="project-notes">Belum ada evaluasi hasil produksi.</p>')+'<button class="'+(ready?'primary-btn':'secondary-btn')+'" data-evaluate="'+esc(p.id)+'" '+(ready?'':'disabled')+'>'+(latest?'Tambah Evaluasi':'Buat Evaluasi')+'</button>'+(ready?'':'<p class="project-date">Tersedia setelah proyek Selesai dan QC Lulus.</p>')+'</article>';
+ }).join("")||'<div class="empty-state"><p>Belum ada proyek untuk dievaluasi.</p></div>';
+ el.querySelectorAll("[data-evaluate]").forEach(b=>b.onclick=()=>openEvaluation(b.dataset.evaluate));
+}
+function openEvaluation(projectId){
+ const p=projects.find(v=>String(v.id)===String(projectId));if(!p)return;
+ const latestQC=qcItems.filter(v=>String(v.projectId)===String(projectId)).sort((a,b)=>String(b.updatedAt).localeCompare(String(a.updatedAt)))[0];
+ const modal=document.createElement("div");modal.className="modal-backdrop";
+ modal.innerHTML='<form class="project-modal" id="evaluationForm"><div class="modal-head"><h2>Evaluasi · '+esc(p.name)+'</h2><button type="button" class="icon-btn" id="evaluationClose">×</button></div><label>Versi konten *</label><input id="evaluationVersion" maxlength="60" required value="'+esc(latestQC?.version||"V1")+'"><label>Nilai kualitas akhir *</label><select id="evaluationScore" required><option value="">Pilih nilai</option><option value="1">1 · Sangat kurang</option><option value="2">2 · Kurang</option><option value="3">3 · Cukup</option><option value="4">4 · Baik</option><option value="5">5 · Sangat baik</option></select><label>Hal yang berhasil</label><textarea id="evaluationStrengths" rows="3" maxlength="2000" placeholder="Apa yang berjalan baik?"></textarea><label>Kendala selama produksi</label><textarea id="evaluationObstacles" rows="3" maxlength="2000" placeholder="Apa yang menghambat atau perlu diperbaiki?"></textarea><label>Pelajaran yang didapat</label><textarea id="evaluationLessons" rows="3" maxlength="2000" placeholder="Apa yang perlu diingat untuk proyek berikutnya?"></textarea><label>Tindak lanjut</label><textarea id="evaluationNext" rows="3" maxlength="2000" placeholder="Apa yang akan dilakukan berikutnya?"></textarea><div class="modal-actions"><button type="button" class="secondary-btn" id="evaluationCancel">Batal</button><button class="primary-btn" id="evaluationSave">Simpan Evaluasi</button></div></form>';
+ document.body.appendChild(modal);
+ $("evaluationClose").onclick=$("evaluationCancel").onclick=()=>modal.remove();
+ $("evaluationForm").onsubmit=async e=>{
+  e.preventDefault();const b=$("evaluationSave");b.disabled=true;b.textContent="Menyimpan…";
+  try{
+   const r=await callApi("apiSaveEvaluation",{projectId,version:$("evaluationVersion").value.trim(),qualityScore:$("evaluationScore").value,strengths:$("evaluationStrengths").value,obstacles:$("evaluationObstacles").value,lessons:$("evaluationLessons").value,nextActions:$("evaluationNext").value});
+   if(!r?.success)throw Error(r?.error||"Gagal menyimpan evaluasi");
+   modal.remove();await refreshQC();
+  }catch(err){alert(err.message);b.disabled=false;b.textContent="Simpan Evaluasi";}
+ };
+}
+
 async function refreshQC(){
- const r=await callApi("apiListQC");
+ const results=await Promise.all([callApi("apiListQC"),callApi("apiListProduction"),callApi("apiListEvaluations")]);
+ const r=results[0],p=results[1],e=results[2];
  if(!r?.success)throw Error(r?.error||"Gagal memuat QC");
- qcItems=r.items||[];renderQC();
+ if(!p?.success)throw Error(p?.error||"Gagal memuat status produksi");
+ if(!e?.success)throw Error(e?.error||"Gagal memuat evaluasi");
+ qcItems=r.items||[];productionItems=p.items||[];evaluationItems=e.items||[];renderQC();
 }
 function renderQC(){
  const rows=projects.map(p=>({p,items:qcItems.filter(v=>String(v.projectId)===String(p.id)).sort((a,b)=>String(b.updatedAt).localeCompare(String(a.updatedAt)))}));
- content.innerHTML='<div class="page-intro"><div><div class="eyebrow red">WORKSPACE / QUALITY CONTROL</div><h1>QC & Evaluasi</h1><p>Catat hasil pemeriksaan setiap versi konten sebelum disetujui.</p></div></div><div class="project-list" id="qcList"></div><div class="storage-note">Catatan QC tersimpan di Google Sheets · tab Quality_Control.</div>';
+ content.innerHTML='<div class="page-intro"><div><div class="eyebrow red">WORKSPACE / QUALITY CONTROL</div><h1>QC & Evaluasi</h1><p>Pemeriksaan kualitas dan evaluasi hasil produksi.</p></div></div><div class="section-head"><div><div class="eyebrow">01 / QUALITY CONTROL</div><h2>Pemeriksaan QC</h2></div></div><div class="project-list" id="qcList"></div><div class="storage-note">Riwayat pemeriksaan QC tersimpan di Google Sheets · Quality_Control.</div><div class="section-head"><div><div class="eyebrow">02 / POST-PRODUCTION REVIEW</div><h2>Evaluasi Produksi</h2></div></div><p class="project-notes">Evaluasi tersedia setelah produksi selesai dan QC terakhir lulus.</p><div class="project-list" id="evaluationList"></div><div class="storage-note">Riwayat evaluasi tersimpan di Google Sheets · Production_Evaluations.</div>';
  const el=$("qcList");
  if(!rows.length){el.innerHTML='<div class="empty-state"><h3>Belum ada proyek</h3><p>Buat proyek terlebih dahulu.</p></div>';return;}
  el.innerHTML=rows.map(({p,items})=>{
@@ -141,6 +180,7 @@ function renderQC(){
   return '<article class="project-card"><div class="project-card-top"><span class="status-pill">'+esc(x?.decision||"Belum QC")+'</span><span class="project-date">'+items.length+' riwayat QC</span></div><h3>'+esc(p.name)+'</h3>'+(x?'<p class="project-notes">Versi: '+esc(x.version)+' · Diperiksa: '+fmtDate(x.updatedAt)+'</p>':'<p class="project-notes">Belum ada pemeriksaan QC.</p>')+'<button class="primary-btn" data-qc="'+esc(p.id)+'">'+(x?"Periksa / Catat Versi Baru":"Mulai QC")+'</button></article>';
  }).join("");
  el.querySelectorAll("[data-qc]").forEach(b=>b.onclick=()=>openQC(b.dataset.qc));
+ renderEvaluationSection();
 }
 function openQC(projectId){
  const p=projects.find(v=>String(v.id)===String(projectId));if(!p)return;
