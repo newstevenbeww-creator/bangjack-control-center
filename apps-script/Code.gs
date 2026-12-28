@@ -709,3 +709,17 @@ function testSaveProject() {
 
   Logger.log(JSON.stringify(result, null, 2));
 }
+
+function testDriveAccess() {
+  const root = DriveApp.getRootFolder();
+  const archiveSheet = getSheet_(CONFIG.DRIVE_SHEET);
+
+  const result = {
+    driveAccess: true,
+    driveRoot: root.getName(),
+    archiveSheet: !!archiveSheet,
+    archiveRows: Math.max(0, archiveSheet.getLastRow() - 1)
+  };
+
+  Logger.log(JSON.stringify(result, null, 2));
+}
