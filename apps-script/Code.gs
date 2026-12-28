@@ -10,6 +10,7 @@ const CONFIG = {
   VERSION: "1.0.0",
   PROJECT_SHEET: "Projects",
   LOG_SHEET: "Activity_Log",
+  IDEAS_SHEET: "Ideas",
   OWNER_PROPERTY: "OWNER_EMAIL",
   PROJECT_HEADERS: [
     "id",
@@ -27,6 +28,7 @@ const CONFIG = {
     "projectId",
     "details"
   ],
+  IDEA_HEADERS: ["id","title","topic","format","status","brief","createdAt","updatedAt"],
   STATUSES: ["Rencana", "Berjalan", "Ditunda", "Selesai"],
   TYPES: [
     "Video panjang",
@@ -61,13 +63,14 @@ function setupDatabase() {
 
   ensureSheet_(ss, CONFIG.PROJECT_SHEET, CONFIG.PROJECT_HEADERS);
   ensureSheet_(ss, CONFIG.LOG_SHEET, CONFIG.LOG_HEADERS);
+  ensureSheet_(ss, CONFIG.IDEAS_SHEET, CONFIG.IDEA_HEADERS);
 
   return {
     success: true,
     message: "Database BangJack Control Center berhasil disiapkan.",
     spreadsheet: ss.getName(),
     owner: ownerEmail,
-    sheets: [CONFIG.PROJECT_SHEET, CONFIG.LOG_SHEET]
+    sheets: [CONFIG.PROJECT_SHEET, CONFIG.LOG_SHEET, CONFIG.IDEAS_SHEET]
   };
 }
 
@@ -124,6 +127,19 @@ function apiSaveProject(project) {
 function apiDeleteProject(id) {
   authorize_();
   return deleteProject_(id);
+}
+
+function apiListIdeas() {
+  authorize_();
+  return {success:true, ideas:getIdeas_()};
+}
+function apiSaveIdea(idea) {
+  authorize_();
+  return saveIdea_(idea || {});
+}
+function apiDeleteIdea(id) {
+  authorize_();
+  return deleteIdea_(id);
 }
 
 /**
@@ -316,6 +332,59 @@ function deleteProject_(id) {
   } finally {
     lock.releaseLock();
   }
+}
+
+
+/* =========================
+   IDEAS & BRIEF DATABASE
+========================= */
+function getIdeas_() {
+  const sheet = getSheet_(CONFIG.IDEAS_SHEET);
+  const values = sheet.getDataRange().getValues();
+  if (values.length < 2) return [];
+  const headers = values[0].map(String);
+  return values.slice(1).filter(row => row[0]).map(row => {
+    const item = {};
+    headers.forEach((header, index) => item[header] = normalizeValue_(row[index]));
+    return item;
+  });
+}
+function saveIdea_(idea) {
+  const title = String(idea.title || "").trim();
+  if (!title) throw new Error("Judul ide wajib diisi.");
+  if (title.length > 120) throw new Error("Judul maksimal 120 karakter.");
+  const topic = String(idea.topic || "").trim();
+  const format = ["Video panjang","YouTube Shorts","Musik","Fakta / Sejarah","Lainnya"].includes(idea.format) ? idea.format : "Video panjang";
+  const status = ["Inbox","Dikembangkan","Siap jadi brief","Ditolak"].includes(idea.status) ? idea.status : "Inbox";
+  const brief = String(idea.brief || "").trim();
+  if (topic.length > 160 || brief.length > 3000) throw new Error("Topik maksimal 160 dan brief maksimal 3.000 karakter.");
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const sheet = getSheet_(CONFIG.IDEAS_SHEET);
+    const rows = sheet.getDataRange().getValues();
+    const id = String(idea.id || Utilities.getUuid());
+    const now = new Date().toISOString();
+    let rowNumber = -1, createdAt = idea.createdAt || now;
+    for (let i=1;i<rows.length;i++) if (String(rows[i][0])===id) { rowNumber=i+1; createdAt=normalizeValue_(rows[i][6])||createdAt; break; }
+    const record=[id,safeCell_(title),safeCell_(topic),format,status,safeCell_(brief),createdAt,now];
+    if(rowNumber>0) sheet.getRange(rowNumber,1,1,record.length).setValues([record]); else sheet.appendRow(record);
+    logActivity_(rowNumber>0?"UPDATE_IDEA":"CREATE_IDEA",id,title);
+    return {success:true,idea:{id,title,topic,format,status,brief,createdAt,updatedAt:now}};
+  } finally { lock.releaseLock(); }
+}
+function deleteIdea_(id) {
+  id=String(id||"").trim();
+  if(!id) throw new Error("ID ide tidak ditemukan.");
+  const lock=LockService.getScriptLock(); lock.waitLock(10000);
+  try {
+    const sheet=getSheet_(CONFIG.IDEAS_SHEET), rows=sheet.getDataRange().getValues();
+    for(let i=1;i<rows.length;i++) if(String(rows[i][0])===id) {
+      const title=String(rows[i][1]); sheet.deleteRow(i+1);
+      logActivity_("DELETE_IDEA",id,title); return {success:true,deletedId:id};
+    }
+    throw new Error("Ide tidak ditemukan.");
+  } finally { lock.releaseLock(); }
 }
 
 /* =========================
